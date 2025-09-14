@@ -1,0 +1,7 @@
+@EndUserText.label: 'Service definition of crystal report'
+define service ZUI_CRYSTAL_CDS {
+  expose ZR_CRYSTAL_CDS   as crystal_cds;
+  expose zi_supplier_vh   as I_SupplierVH;
+  expose ZC_COMPANYCODEVH as I_CompanyCodeVH;
+  expose ZC_ACCDOCVH      as I_AccDocVH;
+}

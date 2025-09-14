@@ -1,0 +1,35 @@
+{
+  "formatVersion": "2",
+  "header": {
+    "description": "An SAP Fiori application.",
+    "originalLanguage": "en",
+    "abapLanguageVersion": "cloudDevelopment"
+  },
+  "generalInformation": {
+    "appType": "ui5",
+    "catalogId": "SAP_TC_UI5_REPO_UIAD",
+    "targetMappingTitle": "CRYSTAL REPORT"
+  },
+  "ui5AppDetails": {
+    "appId": "crystalreport.zcrystalreport"
+  },
+  "navigation": {
+    "targetMappingId": "UI5R_EDC8975A1161F8B8D5AC0BC101A71F1530E96245_TM",
+    "semanticObject": "ZCRYSTALREPORT",
+    "action": "List",
+    "desktop": true,
+    "tablet": true,
+    "phone": true
+  },
+  "tiles": [
+    {
+      "id": "UI5R_EDC8975A1161F8B8D5AC0BC101A71F1530E96245_AL",
+      "tileType": "static",
+      "isDefault": true,
+      "standard": {
+        "title": "CRYSTAL REPORT",
+        "subtitle": "ZCRYSTALREPORT"
+      }
+    }
+  ]
+}
