@@ -68,26 +68,37 @@ METHOD read_posts.
                     low = lv_supplier ) TO lt_document_range.
   ENDLOOP.
 
-*  SELECT FROM i_operationalacctgdocitem
-*    FIELDS  supplier
-*    WHERE accountingdocument IN @lt_document_range
-*    AND supplier IS NOT INITIAL
-*    GROUP BY supplier
-*    INTO TABLE @DATA(lt_check).
-*
-*    LOOP AT lt_check INTO DATA(lv_check).
-*    CONDENSE lv_check NO-GAPS.
-*    lv_supplier = lv_check.
-*
-*    APPEND VALUE #( sign = 'I'
-*                    option = 'EQ'
-*                    low = lv_supplier ) TO lt_supplier_range.
-*  ENDLOOP.
+  SELECT FROM i_operationalacctgdocitem
+    FIELDS  supplier
+    WHERE accountingdocument IN @lt_document_range
+    AND supplier IS NOT INITIAL
+    GROUP BY supplier
+    INTO TABLE @DATA(lt_check).
+
+    LOOP AT lt_check INTO DATA(lv_check).
+    CONDENSE lv_check NO-GAPS.
+    lv_supplier = lv_check.
+
+    APPEND VALUE #( sign = 'I'
+                    option = 'EQ'
+                    low = lv_supplier ) TO lt_supplier_range.
+  ENDLOOP.
+
+
+  SELECT FROM i_operationalacctgdocitem AS a
+  FIELDS  a~supplier , a~AmountInCompanyCodeCurrency , a~BusinessPlace
+  , a~CompanyCode , a~FiscalYear
+  WHERE a~supplier IN @lt_supplier_range AND a~companycode = @companycode
+        AND a~FiscalYear = @fiscalyear
+        AND a~businessplace <> ''
+        AND a~financialaccounttype = 'K' AND a~ClearingJournalEntry = ''
+  INTO TABLE @DATA(it_amount).
 
   SELECT FROM i_operationalacctgdocitem AS a
   INNER JOIN i_supplier AS b ON a~supplier = b~supplier
   FIELDS  a~supplier , b~suppliername , a~accountingdocument , a~amountincompanycodecurrency,
           a~paymentreference , a~documentdate ,a~netduedate , a~withholdingtaxamount , a~companycode,
+          a~FiscalYear,
           a~businessplace , a~postingdate , a~accountingdocumenttype , a~companycodecurrency
   WHERE a~AccountingDocument IN @lt_document_range AND a~companycode = @companycode
         AND a~FiscalYear = @fiscalyear
@@ -123,6 +134,7 @@ METHOD read_posts.
   DATA payment_reference TYPE i_operationalacctgdocitem-paymentreference.
   DATA payment_ref_check TYPE I_OperationalAcctgDocItem-PaymentReference.
   DATA supplier_no TYPE i_operationalacctgdocitem-supplier.
+  DATA supplier_check_no TYPE i_operationalacctgdocitem-supplier.
   DATA remaining_amount TYPE p DECIMALS 2.
   DATA supplier_name TYPE string.
   DATA xml1 TYPE string.
@@ -135,52 +147,47 @@ METHOD read_posts.
 
   LOOP AT it_item INTO DATA(wa_item).
 
-    wa_item-supplier = |{ wa_item-supplier ALPHA = OUT }|.
 
-    IF supplier_no IS INITIAL OR wa_item-supplier = supplier_no.
-      supplier_no = wa_item-supplier.
+
+    IF supplier_check_no IS INITIAL OR wa_item-supplier = supplier_check_no.
+      supplier_check_no = wa_item-Supplier.
+      supplier_no = |{ wa_item-supplier ALPHA = OUT }|.
       company_code = wa_item-companycode.
       supplier_name = wa_item-suppliername.
       CLEAR : payment_ref_check.
-      IF wa_item-businessplace = 'JIHO'.
-        amt_jiho = amt_jiho + wa_item-amountincompanycodecurrency.
-      ENDIF.
 
-      IF wa_item-businessplace = 'JI01'.
-        amt_j101 = amt_j101 + wa_item-amountincompanycodecurrency.
-      ENDIF.
 
-      IF wa_item-businessplace = 'JI02'.
-        amt_j102 = amt_j102 + wa_item-amountincompanycodecurrency.
-      ENDIF.
+ LOOP AT it_amount INTO DATA(wa_amt)
+     WHERE supplier    = wa_item-Supplier
+       AND CompanyCode = wa_item-CompanyCode
+       AND FiscalYear  = wa_item-FiscalYear
+     GROUP BY wa_amt-businessPlace INTO DATA(g_businessplace).
 
-      IF wa_item-businessplace = 'JIEP'.
-        amt_jiep = amt_jiep + wa_item-amountincompanycodecurrency.
-      ENDIF.
+  " sum amount for each group
+  DATA(total) = REDUCE #( INIT lv_sum = 0
+                          FOR wa_g IN GROUP g_businessplace
+                          NEXT lv_sum = lv_sum + wa_g-amountincompanycodecurrency ).
 
-      IF wa_item-businessplace = 'JRHO'.
-        amt_jrho = amt_jrho + wa_item-amountincompanycodecurrency.
-      ENDIF.
+  CASE g_businessplace.
+    WHEN 'JIHO'. amt_jiho = total.
+    WHEN 'JI01'. amt_j101 = total.
+    WHEN 'JI02'. amt_j102 = total.
+    WHEN 'JIEP'. amt_jiep = total.
+    WHEN 'JRHO'. amt_jrho = total.
+    WHEN 'JSHO'. amt_jsho = total.
+    WHEN 'JS01'. amt_js01 = total.
+    WHEN 'JS02'. amt_js02 = total.
+  ENDCASE.
 
-      IF wa_item-businessplace = 'JSHO'.
-        amt_jsho = amt_jsho + wa_item-amountincompanycodecurrency.
-      ENDIF.
-
-      IF wa_item-businessplace = 'JS01'.
-        amt_js01 = amt_js01 + wa_item-amountincompanycodecurrency.
-      ENDIF.
-
-      IF wa_item-businessplace = 'JS02'.
-        amt_js02 = amt_js02 + wa_item-amountincompanycodecurrency.
-      ENDIF.
+ENDLOOP.
 
 *********************************************************************
 
       paymentref = wa_item-paymentreference.
 
-      SELECT SINGLE FROM i_operationalacctgdocitem as a
-      FIELDS a~amountincompanycodecurrency
-      WHERE a~paymentreference = @paymentref AND a~accountingdocumenttype = 'KZ'
+      SELECT FROM i_operationalacctgdocitem as a
+      FIELDS SUM( a~amountincompanycodecurrency ) as paid_sum
+      WHERE a~paymentreference = @paymentref AND a~accountingdocumenttype IN ('KZ','AB')
       INTO @DATA(pay_amt).
 
       IF pay_amt IS NOT INITIAL.
@@ -277,37 +284,29 @@ METHOD read_posts.
              payment_ref_check,
              xml1.
 
-      IF wa_item-businessplace = 'JIHO'.
-        amt_jiho = amt_jiho + wa_item-amountincompanycodecurrency.
-      ENDIF.
+    LOOP AT it_amount INTO wa_amt
+     WHERE supplier    = wa_item-Supplier
+       AND CompanyCode = wa_item-CompanyCode
+       AND FiscalYear  = wa_item-FiscalYear
+     GROUP BY wa_amt-businessPlace INTO g_businessplace.
 
-      IF wa_item-businessplace = 'JI01'.
-        amt_j101 = amt_j101 + wa_item-amountincompanycodecurrency.
-      ENDIF.
+  " sum amount for each group
+  total = REDUCE #( INIT lv_sum = 0
+                          FOR wa_g IN GROUP g_businessplace
+                          NEXT lv_sum = lv_sum + wa_g-amountincompanycodecurrency ).
 
-      IF wa_item-businessplace = 'JI02'.
-        amt_j102 = amt_j102 + wa_item-amountincompanycodecurrency.
-      ENDIF.
+  CASE g_businessplace.
+    WHEN 'JIHO'. amt_jiho = total.
+    WHEN 'JI01'. amt_j101 = total.
+    WHEN 'JI02'. amt_j102 = total.
+    WHEN 'JIEP'. amt_jiep = total.
+    WHEN 'JRHO'. amt_jrho = total.
+    WHEN 'JSHO'. amt_jsho = total.
+    WHEN 'JS01'. amt_js01 = total.
+    WHEN 'JS02'. amt_js02 = total.
+  ENDCASE.
 
-      IF wa_item-businessplace = 'JIEP'.
-        amt_jiep = amt_jiep + wa_item-amountincompanycodecurrency.
-      ENDIF.
-
-      IF wa_item-businessplace = 'JRHO'.
-        amt_jrho = amt_jrho + wa_item-amountincompanycodecurrency.
-      ENDIF.
-
-      IF wa_item-businessplace = 'JSHO'.
-        amt_jsho = amt_jsho + wa_item-amountincompanycodecurrency.
-      ENDIF.
-
-      IF wa_item-businessplace = 'JS01'.
-        amt_js01 = amt_js01 + wa_item-amountincompanycodecurrency.
-      ENDIF.
-
-      IF wa_item-businessplace = 'JS02'.
-        amt_js02 = amt_js02 + wa_item-amountincompanycodecurrency.
-      ENDIF.
+ENDLOOP.
 
      IF wa_item-accountingdocumenttype = 'KZ' .
        payment_ref_check = wa_item-paymentreference.
@@ -315,9 +314,9 @@ METHOD read_posts.
 
         paymentref = wa_item-paymentreference.
 
-      SELECT SINGLE FROM i_operationalacctgdocitem
-      FIELDS amountincompanycodecurrency
-      WHERE paymentreference = @paymentref AND accountingdocumenttype = 'KZ'
+      SELECT FROM i_operationalacctgdocitem as a
+      FIELDS SUM( a~amountincompanycodecurrency ) as paid_sum
+      WHERE a~paymentreference = @paymentref AND a~accountingdocumenttype IN ('KZ','AB')
       INTO @pay_amt.
 
       IF pay_amt IS NOT INITIAL.
@@ -361,7 +360,10 @@ METHOD read_posts.
              remaining_amount,
              pay_amt.
 
-      supplier_no = wa_item-supplier.
+            supplier_no = |{ wa_item-supplier ALPHA = OUT }|.
+            supplier_check_no = wa_item-Supplier.
+            supplier_name = wa_item-SupplierName.
+
 
     ENDIF.
 
